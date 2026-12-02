@@ -77,7 +77,11 @@ describe("AgentTerminal", () => {
 
     expect(spawnPty).toHaveBeenCalledWith(
       "powershell.exe",
-      ["-NoExit", "-Command", "claude --permission-mode plan"],
+      [
+        "-NoExit",
+        "-Command",
+        "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); claude --permission-mode plan",
+      ],
       expect.anything(),
     );
     expect(pty.write).not.toHaveBeenCalled();
