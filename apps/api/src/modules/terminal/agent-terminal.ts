@@ -40,6 +40,12 @@ const REDRAW_DELAY_MS = 50;
 // ConPTY can send its first bytes a moment before the process exists.
 const START_SLACK_MS = 1_000;
 
+// Windows PowerShell 5.1 starts in the OEM code page, so UTF-8 bytes arrive
+// garbled (#158). This switches its console to UTF-8, without a BOM and
+// without printing anything. It's a constant, so it never carries user input.
+const POWERSHELL_UTF8 =
+  "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); ";
+
 // Arguments are typed into the shell unquoted,
 // so anything else (spaces, quotes, $, ;, `, \, @) is refused.
 const SAFE_ARGUMENT = /^[\w./:=+-]+$/;
@@ -76,8 +82,11 @@ function startInShell(spawnPty: SpawnPty, options: AgentTerminalOptions): Pty {
   // ConPTY can drop keys typed before PowerShell reads input,
   // so Windows gets the command as an argument.
   // -NoExit keeps the shell afterwards.
+  // The UTF-8 switch runs first, in the same shell, and stays for its life.
   const shellArgs =
-    platform === "win32" ? ["-NoExit", "-Command", commandLine] : [];
+    platform === "win32"
+      ? ["-NoExit", "-Command", `${POWERSHELL_UTF8}${commandLine}`]
+      : [];
 
   const pty = spawnPty(
     getDefaultShell(platform),

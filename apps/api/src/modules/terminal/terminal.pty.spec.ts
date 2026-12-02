@@ -20,8 +20,15 @@ const ASK_COLUMNS =
     ? "$Host.UI.RawUI.WindowSize.Width"
     : "tput cols";
 
-// Real-PTY tests that need UTF-8 output. PowerShell gets it in #53.
-const itOnUnix = process.platform === "win32" ? it.skip : it;
+// Prints ESC[32m, "grün 🌱" and ESC[0m, then a newline, as raw UTF-8 bytes.
+// Typed as numbers, so the real characters only appear in the output. On
+// Windows the bytes go straight to the console, which has to decode them with
+// its code page: the case #158 is about.
+// ESC = 27, ü = 195 188, 🌱 = 240 159 140 177
+const PRINT_GREEN_SPROUT =
+  process.platform === "win32"
+    ? "[Console]::OpenStandardOutput().Write([byte[]](27,91,51,50,109,103,114,195,188,110,32,240,159,140,177,27,91,48,109,13,10), 0, 21)"
+    : "printf '\\033[32mgr\\303\\274n \\360\\237\\214\\261\\033[0m\\n'";
 
 // Prints the numbers 1 to 10,000, one per line.
 const COUNT_TO_10000 =
@@ -162,30 +169,28 @@ describe("TerminalService with a real PTY", () => {
     await browserTab.waitForLine("100");
   }, 60_000);
 
-  itOnUnix(
-    "passes colour codes and UTF-8 through unchanged",
-    async () => {
-      service.spawn({
-        agentId: "agent-1",
-        cwd: process.cwd(),
-        command: "echo",
-        args: ["gitspore"],
-      });
-      const browserTab = attachTab("agent-1");
-      await browserTab.waitForShell();
+  it("passes colour codes and UTF-8 through unchanged", async () => {
+    service.spawn({
+      agentId: "agent-1",
+      cwd: process.cwd(),
+      command: "echo",
+      args: ["gitspore"],
+    });
+    const browserTab = attachTab("agent-1");
+    await browserTab.waitForShell();
 
-      // Typed as octal escapes, so the real bytes only appear in the output:
-      // \033 = ESC, \303\274 = ü, \360\237\214\261 = 🌱
-      service.write(
-        browserTab.sessionId,
-        "socket-1",
-        "printf '\\033[32mgr\\303\\274n \\360\\237\\214\\261\\033[0m\\n'\r",
-      );
+    service.write(browserTab.sessionId, "socket-1", `${PRINT_GREEN_SPROUT}\r`);
 
+    if (process.platform === "win32") {
+      // ConPTY redraws the screen instead of passing bytes through: the colour
+      // and the text come as ESC[32m, a line break, "grün 🌱", ESC[m. So check
+      // the text as a line and the colour code separately.
+      await browserTab.waitForLine("grün 🌱");
+      await browserTab.waitForOutput("\x1b[32m");
+    } else {
       await browserTab.waitForOutput("\x1b[32mgrün 🌱\x1b[0m");
-    },
-    60_000,
-  );
+    }
+  }, 60_000);
 
   it("sends 10,000 lines in far fewer than 10,000 chunks", async () => {
     service.spawn({
